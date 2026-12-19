@@ -31,3 +31,9 @@ Zotero 10 用プラグイン「Hover Translate」。使い方と構成は [READM
 
 - 各サービスの送り方と受け取り方は `core.js` の `serviceRequest` / `serviceText`、モデル一覧は `modelsRequest` / `modelIds` にまとめてある。サービスの API の書き方は、公式ドキュメントで確かめてから変える。
 - ローカル LLM の確認には Ollama（`http://127.0.0.1:11434/v1`、モデルは `hf.co/pfnet/plamo-3-translate-2b-GGUF:Q4_K_M`）を使う。PLaMo Translate はモデル名で見分け、専用の書式で送る。
+
+## AELで設計条件を確認する
+
+- 全文翻訳の中断・再開とキャッシュの設計条件と関連テストは [AELの仕様](.ael/system.k) を参照する。
+- 対象ファイルを直す前に、[AEL 0.3.0](https://github.com/0xff-ai/ael/releases/tag/v0.3.0) で `ael --no-daemon contract <ファイル>` を実行する。修正後は既存のテストと `ael --no-daemon check --strict` を通す。
+- Zoteroの起動時読み込みに合わせて、全文翻訳とキャッシュはファイル単位で結び付けています。

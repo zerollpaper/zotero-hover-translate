@@ -1,0 +1,18 @@
+{
+  "entities": {
+    "invariant.cache_clear_wins": {
+      "verifier_files": {
+        "tests/cache.test.cjs": {
+          "content_hash": "bf2aa6b1ed2f5285d8b8a5b3fe2526defdd25db29549944490302e5dfb188f79"
+        }
+      }
+    },
+    "invariant.cancelled_requests_do_not_complete": {
+      "verifier_files": {
+        "tests/fulltext.test.cjs": {
+          "content_hash": "f5d112688f67f9c4086795ae47d1352cfeb44e28094059713c4cd01334657bf8"
+        }
+      }
+    }
+  }
+}
