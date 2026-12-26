@@ -24,7 +24,7 @@
       claudeRefused: 'Claudeがこの文の翻訳を断りました。',
       claudeTruncated: 'Claudeの応答が長さの上限で途切れました。',
       claudeEmpty: 'Claudeから訳文が返されませんでした。',
-      geminiRefused: 'Geminiがこの文の翻訳を断りました。',
+      geminiInteractionFailed: 'Geminiが翻訳リクエストを完了できませんでした。',
       geminiTruncated: 'Geminiの応答が長さの上限で途切れました。',
       geminiEmpty: 'Geminiから訳文が返されませんでした。',
       chatFormat: 'APIからchat/completions形式のテキストが返されませんでした。',
@@ -135,7 +135,7 @@
       claudeRefused: 'Claude declined to translate this sentence.',
       claudeTruncated: 'Claude\'s response was cut off at the length limit.',
       claudeEmpty: 'Claude did not return a translation.',
-      geminiRefused: 'Gemini declined to translate this sentence.',
+      geminiInteractionFailed: 'Gemini could not complete the translation request.',
       geminiTruncated: 'Gemini\'s response was cut off at the length limit.',
       geminiEmpty: 'Gemini did not return a translation.',
       chatFormat: 'The API did not return text in the chat/completions format.',
@@ -508,6 +508,7 @@
   const anthropicEndpoint = 'https://api.anthropic.com/v1/messages';
   const anthropicVersion = '2026-10-21';
   const geminiEndpoint = 'https://generativelanguage.googleapis.com/v1beta/models';
+  const geminiInteractionsEndpoint = 'https://generativelanguage.googleapis.com/v1beta/interactions';
   const deeplEndpoints = Object.freeze({ free: 'https://api-free.deepl.com/v2/translate', pro: 'https://api.deepl.com/v2/translate' });
   // DeepL Free API keys end with ":fx" and use their own host.
   const deeplEndpoint = key => String(key || '').trim().endsWith(':fx') ? deeplEndpoints.free : deeplEndpoints.pro;
@@ -538,23 +539,12 @@
       properties: { text: { type: 'string' }, source: { type: 'array', items: { type: 'integer' } } }
     } } } }
   });
-  // The same shapes in Gemini's responseSchema dialect.
-  const geminiSchemas = Object.freeze({
-    text: { type: 'OBJECT', properties: { translation: { type: 'STRING' } }, required: ['translation'] },
-    aligned: { type: 'OBJECT', required: ['segments'], properties: { segments: { type: 'ARRAY', items: {
-      type: 'OBJECT', required: ['text', 'source'],
-      properties: { text: { type: 'STRING' }, source: { type: 'ARRAY', items: { type: 'INTEGER' } } }
-    } } } }
-  });
-  // Least thinking each Gemini generation accepts: 2.5 Flash takes a token budget
-  // (0 = off), Gemini 3 and 4 take a level. Flash-Lite already defaults to the
-  // least, and 2.5 Pro cannot turn thinking off, so those are left as they are.
-  function geminiThinking(model) {
-    const m = String(model || '');
-    if (/flash-lite/.test(m)) return null;
-    if (/^gemini-2\.5-flash/.test(m)) return { thinkingBudget: 0 };
-    if (/^gemini-[34]/.test(m)) return { thinkingLevel: 'low' };
-    return null;
+  // Flash-Lite already defaults to its lowest thinking level. Older models
+  // keep their defaults when no thinking level is supplied.
+  function geminiThinkingLevel(model) {
+    if (model === 'gemini-helium') return 'minimal';
+    if (/^gemini-[34]/.test(model) && !model.includes('flash-lite')) return 'low';
+    return undefined;
   }
   // Translation-only models such as PLaMo 3 Translate take the source text as is,
   // read their settings from a "[plamo-translate]" system message and reply with
@@ -589,13 +579,13 @@
       output_config: { effort: 'low', format: { type: 'json_schema', schema } }
     }) };
     if (c.provider === 'gemini') {
-      const thinking = geminiThinking(geminiModel(c.geminiModel));
-      return { method: 'POST', url: geminiEndpoint + '/' + encodeURIComponent(geminiModel(c.geminiModel)) + ':generateContent',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.geminiApiKey }, body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: 'user', parts: [{ text: user }] }],
-          generationConfig: { responseMimeType: 'application/json', responseSchema: c.alignWords ? geminiSchemas.aligned : geminiSchemas.text,
-            maxOutputTokens: maxTokens, ...(thinking ? { thinkingConfig: thinking } : {}) }
+      const model = geminiModel(c.geminiModel);
+      return { method: 'POST', url: geminiInteractionsEndpoint,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.geminiApiKey, 'Api-Revision': '2026-05-20' },
+        body: JSON.stringify({
+          model, system_instruction: system, input: user, store: false,
+          generation_config: { max_output_tokens: maxTokens, thinking_level: geminiThinkingLevel(model) },
+          response_format: { type: 'text', mime_type: 'application/json', schema }
         }) };
     }
     const preset = llmPreset(c.baseURL), headers = { 'Content-Type': 'application/json' };
@@ -652,11 +642,14 @@
       return text;
     }
     if (c.provider === 'gemini') {
-      if (body?.promptFeedback?.blockReason) throw failure('geminiRefused');
-      const candidate = body?.candidates?.[0];
-      if (candidate?.finishReason === 'MAX_TOKENS') throw failure('geminiTruncated');
-      const text = Array.isArray(candidate?.content?.parts) ? candidate.content.parts.filter(p => !p?.thought && typeof p?.text === 'string').map(p => p.text).join('') : '';
-      if (!text.trim()) throw failure(candidate?.finishReason && candidate.finishReason !== 'STOP' ? 'geminiRefused' : 'geminiEmpty');
+      if (body?.status === 'incomplete' || body?.status === 'requires_continuation') throw failure('geminiTruncated');
+      if (body?.status !== 'completed') throw failure('geminiInteractionFailed');
+      const steps = Array.isArray(body.steps) ? body.steps : [];
+      const text = steps.filter(step => step?.type === 'model_output' && Array.isArray(step.content))
+        .flatMap(step => step.content)
+        .filter(part => part?.type === 'text' && typeof part.text === 'string')
+        .map(part => part.text).join('');
+      if (!text.trim()) throw failure('geminiEmpty');
       return text;
     }
     const raw = body?.choices?.[0]?.message?.content;
@@ -667,7 +660,7 @@
     }
     return raw;
   }
-  const api = { uiLanguage, messages, t, failure, defaultTargetLanguage, normalizeLanguage, normalizeSourceLanguage, translationPrompt, parseTranslation, words, sentences, readingRegions, buildPage, joinPages, atPoint, withinSentence, parseResult, endpoint, knownEndpoint, googleEndpoint, anthropicEndpoint, geminiEndpoint, deeplEndpoint, llmPresets, llmPreset, isPlamoTranslate, jsonSchemas, geminiThinking, anthropicHeaders, serviceRequest, serviceText, modelsRequest, modelIds };
+  const api = { uiLanguage, messages, t, failure, defaultTargetLanguage, normalizeLanguage, normalizeSourceLanguage, translationPrompt, parseTranslation, words, sentences, readingRegions, buildPage, joinPages, atPoint, withinSentence, parseResult, endpoint, knownEndpoint, googleEndpoint, anthropicEndpoint, geminiEndpoint, deeplEndpoint, llmPresets, llmPreset, isPlamoTranslate, jsonSchemas, anthropicHeaders, serviceRequest, serviceText, modelsRequest, modelIds };
   root.HTCore = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

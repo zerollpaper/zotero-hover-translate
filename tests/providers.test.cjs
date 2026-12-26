@@ -8,28 +8,40 @@ const base={sourceLanguage:'en',targetLanguage:'ja',alignWords:false,baseURL:'',
 const request=(c,text='Memory.')=>{const r=core.serviceRequest({...base,...c},text,core.words(text));return {...r,json:r.body?JSON.parse(r.body):null};};
 const secrets=['llm-secret','claude-secret','gemini-secret','deepl-secret'];
 const only=(r,allowed)=>{const all=JSON.stringify([r.url,r.headers,r.body]);for(const s of secrets)if(s!==allowed)assert.ok(!all.includes(s),s+' leaked');};
-test('Gemini uses generateContent with its own key, a response schema and the least thinking per model',()=>{
+test('Gemini uses Interactions with its own key, structured output and storage disabled',()=>{
   const r=request({provider:'gemini'});
-  assert.equal(r.url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent');
+  assert.equal(r.url,'https://generativelanguage.googleapis.com/v1beta/interactions');
+  assert.equal(r.headers['Api-Revision'],'2026-05-20');
   assert.equal(r.headers['x-goog-api-key'],'gemini-secret');only(r,'gemini-secret');
-  assert.match(r.json.systemInstruction.parts[0].text,/Japanese/);
-  assert.equal(r.json.contents[0].role,'user');
-  assert.equal(r.json.generationConfig.responseMimeType,'application/json');
-  assert.deepEqual(r.json.generationConfig.responseSchema.required,['translation']);
-  assert.equal(r.json.generationConfig.thinkingConfig,undefined);
-  assert.deepEqual(request({provider:'gemini',geminiModel:'gemini-3.6-flash'}).json.generationConfig.thinkingConfig,{thinkingLevel:'low'});
-  assert.deepEqual(request({provider:'gemini',geminiModel:'gemini-4-carbon'}).json.generationConfig.thinkingConfig,{thinkingLevel:'low'});
-  assert.deepEqual(request({provider:'gemini',geminiModel:'gemini-2.5-flash'}).json.generationConfig.thinkingConfig,{thinkingBudget:0});
-  assert.equal(request({provider:'gemini',geminiModel:'gemini-2.5-pro'}).json.generationConfig.thinkingConfig,undefined);
-  assert.match(request({provider:'gemini',geminiModel:'models/gemini-3.6-flash'}).url,/models\/gemini-3\.6-flash:generateContent$/);
-  assert.deepEqual(request({provider:'gemini',alignWords:true}).json.generationConfig.responseSchema.required,['segments']);
+  assert.equal(r.json.model,'gemini-3.5-flash-lite');
+  assert.match(r.json.system_instruction,/Japanese/);
+  assert.deepEqual(JSON.parse(r.json.input),{sentence:'Memory.'});
+  assert.equal(r.json.store,false);
+  assert.equal(r.json.previous_interaction_id,undefined);
+  assert.deepEqual(r.json.response_format,{type:'text',mime_type:'application/json',schema:core.jsonSchemas.text});
+  assert.deepEqual(r.json.generation_config,{max_output_tokens:4096});
+  const aligned=request({provider:'gemini',alignWords:true}).json;
+  assert.deepEqual(aligned.response_format.schema,core.jsonSchemas.aligned);
+  assert.deepEqual(JSON.parse(aligned.input),{sentence:'Memory.',tokens:[{id:0,text:'Memory'}]});
+  assert.equal(aligned.generation_config.max_output_tokens,8192);
 });
-test('Gemini replies skip thought parts and report blocks and cut-offs',()=>{
+test('Gemini normalizes model names and uses supported thinking levels',()=>{
+  const config=model=>request({provider:'gemini',geminiModel:model}).json;
+  assert.equal(config('models/gemini-3.6-flash').model,'gemini-3.6-flash');
+  assert.equal(config('gemini-3.6-flash').generation_config.thinking_level,'low');
+  assert.equal(config('gemini-4-carbon').generation_config.thinking_level,'low');
+  assert.equal(config('gemini-helium').generation_config.thinking_level,'minimal');
+  assert.deepEqual(config('gemini-2.5-flash').generation_config,{max_output_tokens:4096});
+});
+test('Gemini reads text output steps, discards thoughts and rejects incomplete translations',()=>{
   const c={...base,provider:'gemini'};
-  assert.equal(core.serviceText(c,{candidates:[{content:{parts:[{text:'thinking…',thought:true},{text:'{"translation":"記憶。"}'}]},finishReason:'STOP'}]}),'{"translation":"記憶。"}');
-  assert.throws(()=>core.serviceText(c,{promptFeedback:{blockReason:'SAFETY'}}),/断りました/);
-  assert.throws(()=>core.serviceText(c,{candidates:[{finishReason:'SAFETY'}]}),/断りました/);
-  assert.throws(()=>core.serviceText(c,{candidates:[{content:{parts:[{text:'{"tra'}]},finishReason:'MAX_TOKENS'}]}),/途切れました/);
+  const steps=[{type:'thought',content:[{type:'text',text:'thinking…'}]},
+    {type:'model_output',content:[{type:'text',text:'{"translation":'},{type:'text',text:'"記憶。"}'}]}];
+  assert.equal(core.serviceText(c,{status:'completed',steps}),'{"translation":"記憶。"}');
+  assert.throws(()=>core.serviceText(c,{status:'incomplete',steps}),{htCode:'geminiTruncated'});
+  assert.throws(()=>core.serviceText(c,{status:'requires_continuation',steps}),{htCode:'geminiTruncated'});
+  assert.throws(()=>core.serviceText(c,{status:'failed',steps}),{htCode:'geminiInteractionFailed'});
+  assert.throws(()=>core.serviceText(c,{status:'completed',steps:steps.slice(0,1)}),{htCode:'geminiEmpty'});
 });
 test('DeepL picks the Free or Pro host from the key and maps language codes',()=>{
   const free=request({provider:'deepl'});
@@ -77,8 +89,17 @@ function plugin(prefsValues,request){
   return scope.HoverTranslate;
 }
 test('the plugin translates through Gemini and DeepL and explains their errors',async()=>{
-  const gemini=plugin({provider:'gemini'},async(m,u,o)=>{assert.equal(o.headers['x-goog-api-key'],'gemini-secret');return {response:{candidates:[{content:{parts:[{text:'{"translation":"記憶。"}'}]},finishReason:'STOP'}]}};});
+  const gemini=plugin({provider:'gemini'},async(m,u,o)=>{
+    assert.equal(u,'https://generativelanguage.googleapis.com/v1beta/interactions');
+    assert.equal(o.headers['x-goog-api-key'],'gemini-secret');
+    return {response:{status:'completed',steps:[{type:'model_output',content:[{type:'text',text:'{"translation":"記憶。"}'}]}]}};
+  });
   assert.equal((await gemini.translate('Memory.')).text,'記憶。');
+  const aligned=plugin({provider:'gemini',alignWords:true},async()=>({response:{status:'completed',
+    steps:[{type:'model_output',content:[{type:'text',text:'{"segments":[{"text":"記憶。","source":[0]}]}'}]}]}}));
+  const result=await aligned.translate('Memory.');
+  assert.equal(result.text,'記憶。');
+  assert.equal(result.segments[0].source[0],0);
   const deepl=plugin({provider:'deepl'},async()=>({response:{translations:[{text:'睡眠。'}]}}));
   assert.equal((await deepl.translate('Sleep.')).text,'睡眠。');
   const quota=plugin({provider:'deepl'},async()=>{throw {status:456,message:'deepl-secret'};});

@@ -106,7 +106,7 @@ LLM API・Claude・Gemini では、**モデル一覧を取得** を押すと、�
 - **苦手なもの**：本文中の数式、画像だけの PDF（OCR はしません）、複雑な段組や罫線のない表、本文と同じ大きさの図中ラベルは、文の切り出しを誤ることがあります。
 - **LLM API で使えるサービス**：OpenAI 互換の Chat Completions 形式（`/chat/completions` に POST し、API キーを `Authorization: Bearer` で送る形）に対応していれば、提供元は問いません。この形に対応していないサービス（独自形式の API、URL にクエリが必要な API など）は使えません。
 - **Claude について**：Anthropic の Messages API を直接使います。考える量を低く（`effort: low`）指定し、訳文の JSON の形を API 側で保証させています。利用料は Claude Console のクレジットから引かれます。Max・Ultra・Team プランに付く毎月の API クレジットは、Claude Console の組織をプランにつなぐと使えます。
-- **Gemini について**：Google の generateContent API を直接使います。訳文の JSON の形を API 側で保証させ、考える量はモデルの世代に合わせてできるだけ少なくしています（Gemini 3・4 は `low`、2.5 Flash は考える処理を止める。Flash-Lite と 2.5 Pro はモデルの既定のまま）。
+- **Gemini について**：Google の Interactions API を使います。訳文の JSON 形式を指定し、翻訳ごとに `store: false` を指定して会話履歴としての保存を無効にします。思考レベルは Gemini Helium では `minimal`、対応する Gemini 3・4 では `low` です。Flash-Lite と以前のモデルは既定の思考レベルを使います。
 - **DeepL について**：翻訳専用のサービスで、訳の質に定評があります。英語へ訳すときはアメリカ英語、中国語は簡体字で出力します。月ごとの文字数の上限に達すると、そのことを知らせます。
 - **API キーの保存**：サービスごとに別々に保存し、選んでいるサービスにだけ送ります。
 - **翻訳専用のローカルモデル（PLaMo 3 Translate）**：モデル名に `plamo` と `translate` が入っていると、そのモデル用の書式（`[plamo-translate]` で始まる設定と原文だけを送り、訳文だけを受け取る形）に自動で切り替えます。Ollama なら `ollama pull hf.co/pfnet/plamo-3-translate-2b-GGUF:Q4_K_M` で入れ、接続先「Ollama」、モデル名 `hf.co/pfnet/plamo-3-translate-2b-GGUF:Q4_K_M` で使えます。単語連動ハイライトには対応しません。PLaMo は PLaMo Community License で、個人・非商用の利用は無料です。
