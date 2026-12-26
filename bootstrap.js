@@ -2,10 +2,12 @@ var htScope;
 async function startup({ rootURI }, reason) {
   await Zotero.uiReadyPromise;
   htScope = { Zotero, Services, Components, IOUtils, PathUtils, URL };
-  Services.scriptloader.loadSubScript(rootURI + 'core.js', htScope, 'UTF-8');
-  Services.scriptloader.loadSubScript(rootURI + 'cache.js', htScope, 'UTF-8');
-  Services.scriptloader.loadSubScript(rootURI + 'fulltext.js', htScope, 'UTF-8');
-  Services.scriptloader.loadSubScript(rootURI + 'addon.js', htScope, 'UTF-8');
+  for (const script of ['core.js', 'cache.js', 'fulltext.js', 'addon.js']) {
+    Services.scriptloader.loadSubScriptWithOptions(rootURI + script, {
+      target: htScope,
+      allowUnsafeURL: true
+    });
+  }
   Zotero.HoverTranslate = htScope.HoverTranslate;
   await Zotero.PreferencePanes.register({
     pluginID: 'hover-translate@local', id: 'hover-translate-prefs',

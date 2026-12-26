@@ -1,6 +1,6 @@
 # Hover Translate
 
-[![Zotero](https://img.shields.io/badge/Zotero-10.x-CC2936?style=flat-square&logo=zotero&logoColor=white)](https://www.zotero.org/)
+[![Zotero](https://img.shields.io/badge/Zotero-10.x%20%2F%2011.x-CC2936?style=flat-square&logo=zotero&logoColor=white)](https://www.zotero.org/)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 [English](README.md) | 日本語
@@ -32,7 +32,7 @@ Zotero で英語の論文 PDF を読むとき、文にカーソルを合わせ�
 
 ## インストール
 
-Zotero **10.x** が必要です。
+Zotero **10.x** と **11.x** に対応しています。Zotero 11 では Hover Translate **1.1.2** 以降が必要です。
 
 1. [Releases](https://github.com/zerollpaper/zotero-hover-translate/releases/latest) から `hover-translate-<版>.xpi` をダウンロードします（自分で作るときは下の「開発」の手順で `outputs/` にできます）。
 2. Zotero の **ツール → プラグイン** を開きます。

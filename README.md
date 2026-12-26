@@ -1,6 +1,6 @@
 # Hover Translate
 
-[![Zotero](https://img.shields.io/badge/Zotero-10.x-CC2936?style=flat-square&logo=zotero&logoColor=white)](https://www.zotero.org/)
+[![Zotero](https://img.shields.io/badge/Zotero-10.x%20%2F%2011.x-CC2936?style=flat-square&logo=zotero&logoColor=white)](https://www.zotero.org/)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 English | [日本語](README.ja.md)
@@ -33,7 +33,7 @@ The original MIT license and copyright notice are kept in [LICENSE](LICENSE).
 
 ## Installation
 
-Zotero **10.x** is required.
+Supported versions are Zotero **10.x** and **11.x**. Zotero 11 requires Hover Translate **1.1.2** or later.
 
 1. Download `hover-translate-<version>.xpi` from [Releases](https://github.com/zerollpaper/zotero-hover-translate/releases/latest) (or build it yourself into `outputs/` as described under “Development”).
 2. In Zotero, open **Tools → Plugins**.

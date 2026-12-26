@@ -680,21 +680,34 @@ var HoverTranslate = (() => {
     box.addEventListener('mouseleave', exitPopup);
     doc.addEventListener('mousemove', move, true);
     doc.addEventListener('selectionchange', selection);
-    // Hover does not focus the PDF iframe. Listen along its containing-window
-    // chain as well, and route to only the most recently hovered visible popup.
-    let keyWindow = win;
-    for (let i = 0; keyWindow && i < 8; i++) {
-      try {
-        if (keyWindows.has(keyWindow)) break;
-        keyWindow.addEventListener('keydown', key, true);
-        keyWindows.add(keyWindow);
-        if (keyWindow.parent === keyWindow) break;
-        keyWindow = keyWindow.parent;
-      } catch (_) { break; }
+    function clearKeyWindows() {
+      for (const keyWindow of keyWindows) {
+        try { keyWindow.removeEventListener('keydown', key, true); } catch (_) {}
+      }
+      keyWindows.clear();
     }
-    if (hostWindow && !keyWindows.has(hostWindow)) {
-      hostWindow.addEventListener('keydown', key, true); keyWindows.add(hostWindow);
+    let keyHostWindow;
+    function syncHostWindow(host) {
+      if (host === keyHostWindow) return;
+      keyHostWindow = host;
+      clearKeyWindows();
+      // Hover leaves focus outside the PDF. Zotero 11 can also move its
+      // document to another window while keeping this translation context.
+      let keyWindow = win;
+      for (let i = 0; keyWindow && i < 8; i++) {
+        try {
+          if (keyWindows.has(keyWindow)) break;
+          keyWindow.addEventListener('keydown', key, true);
+          keyWindows.add(keyWindow);
+          if (keyWindow.parent === keyWindow) break;
+          keyWindow = keyWindow.parent;
+        } catch (_) { break; }
+      }
+      if (host && !keyWindows.has(host)) {
+        host.addEventListener('keydown', key, true); keyWindows.add(host);
+      }
     }
+    syncHostWindow(hostWindow);
     doc.addEventListener('mouseleave', leave);
     doc.addEventListener('scroll', scroll, true);
     win.addEventListener('resize', clear);
@@ -720,14 +733,13 @@ var HoverTranslate = (() => {
         () => win.removeEventListener('blur', clear),
         () => win.removeEventListener('unload', unload)
       ];
-      for (const w of keyWindows) cleanup.push(() => w.removeEventListener('keydown', key, true));
       // A dead inner frame must not prevent removal of listeners on its live host.
       for (const release of cleanup) { try { release(); } catch (_) {} }
-      keyWindows.clear();
+      clearKeyWindows();
     }
     function unload() { contexts.delete(win); destroy(); }
     win.addEventListener('unload', unload, { once: true });
-    return { clear, doc, contextID, isAlive, applyAppearance, syncControls, setFullControlVisible: visible => { fullStart.style.display=visible?'':'none'; fullBar.style.display=visible?'inline-flex':'none'; }, refreshHighlight: () => highlightSentence(current || pending), destroy };
+    return { clear, doc, contextID, isAlive, applyAppearance, syncControls, syncHostWindow, setFullControlVisible: visible => { fullStart.style.display=visible?'':'none'; fullBar.style.display=visible?'inline-flex':'none'; }, refreshHighlight: () => highlightSentence(current || pending), destroy };
   }
   function scan() {
     if (!running) return;
@@ -749,6 +761,7 @@ var HoverTranslate = (() => {
             const ctx=makeContext(win,app,hostWindow,reader);
             contexts.set(win,ctx); existing=[win,ctx];
           }
+          existing[1].syncHostWindow(hostWindow);
           if (!found.has(existing[0])) existing[1].setFullControlVisible(!controls.assigned);
           found.add(existing[0]);
           controls.assigned=true;
@@ -774,7 +787,9 @@ var HoverTranslate = (() => {
   function start() {
     running = true; scan();
     const win = Zotero.getMainWindow();
-    if (win) mainWindows.add(win);
+    for (const openWindow of Zotero.getMainWindows?.() || (win ? [win] : [])) {
+      mainWindows.add(openWindow);
+    }
     startTimer(win);
   }
   function mainWindowLoaded(win) {

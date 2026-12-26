@@ -63,6 +63,47 @@ test('opening a second main window does not start a second scan',async()=>{
   assert.equal(other.ticks.size,1);
   await api.stop();
 });
+test('closing the scan window keeps scanning a window already open at startup',async()=>{
+  const first=mainWindow();
+  const second=mainWindow();
+  const scope=plugin(first);
+  scope.Zotero.getMainWindows=()=>[first,second];
+  const api=scope.HoverTranslate;
+  try{
+    api.start();
+    api.mainWindowUnloaded(first);
+    assert.equal(first.ticks.size,0);
+    assert.equal(second.ticks.size,1);
+  }finally{await api.stop();}
+});
+test('moving a PDF reconnects keyboard shortcuts without recreating the reader controls',async()=>{
+  const main=mainWindow();
+  const scope=plugin(main);
+  const api=scope.HoverTranslate;
+  const reader=readerWindow();
+  const shortcutListeners=()=>({
+    handlers:new Set(),
+    addEventListener(type,listener){if(type==='keydown')this.handlers.add(listener);},
+    removeEventListener(type,listener){if(type==='keydown')this.handlers.delete(listener);}
+  });
+  const first=shortcutListeners();
+  const second=shortcutListeners();
+  const tab={_iframeWindow:reader,_window:first};
+  scope.Zotero.Reader._readers.push(tab);
+  try{
+    api.start();
+    const controls=reader.document.getElementById('hover-translate-controls');
+    assert.ok(controls);
+    const [listener]=first.handlers;
+    assert.ok(listener);
+    tab._window=second;
+    main.tick();
+    assert.equal(first.handlers.size,0);
+    assert.deepEqual([...second.handlers],[listener]);
+    assert.equal(reader.document.getElementById('hover-translate-controls'),controls);
+  }finally{await api.stop();reader.close();}
+  assert.equal(second.handlers.size,0);
+});
 test('a main window opened before start or after stop starts nothing',async()=>{
   const first=mainWindow();
   const api=plugin(first).HoverTranslate;

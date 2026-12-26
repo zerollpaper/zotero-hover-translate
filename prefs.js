@@ -90,7 +90,7 @@ var HTPrefsText = (() => {
   }
   return { language, t, localize, pageEn, messages };
 })();
-window.HTPrefs = {
+var HTPrefs = {
   init() {
     const root = document.getElementById('ht-preferences');
     if (!root || root.getAttribute('data-initialized') === 'true') return;
@@ -336,8 +336,11 @@ window.HTPrefs = {
     root.setAttribute('data-initialized', 'true');
   }
 };
-// Zotero dispatches load on the inserted pane fragment. Bind through capture
-// as well as the inline handler, with an idempotent init for repeated loads.
-document.addEventListener('load', event => {
-  if (event.target?.id === 'ht-preferences') window.HTPrefs.init();
-}, true);
+// Zotero also reads root prefs.js as default preferences, without a window.
+if (typeof window !== 'undefined') {
+  window.HTPrefs = HTPrefs;
+  // Zotero dispatches a non-bubbling load event on the inserted pane fragment.
+  document.addEventListener('load', event => {
+    if (event.target?.id === 'ht-preferences') HTPrefs.init();
+  }, true);
+}
